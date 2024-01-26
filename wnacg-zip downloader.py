@@ -79,17 +79,23 @@ def em(n):
     n = n.replace('|', '')
     n = n.replace('？', '')
     n = n.replace('\\', '')
+    n=n.replace('\\xa0\\xa0', '')
+    n = n.replace('?', '')
     return n
 
 
 # 图片文件的下载函数，并保存到wnacg/temp文件夹。
 def pic_download(filepath, url_link):
     url_link = 'https:' + url_link
+    print(url_link)
     print(filepath)
-    img_data = requests.get(url=url_link, headers=header).content
-    with open(filepath, "wb") as file:
-        file.write(img_data)
-        print(os.path.basename(filepath) + '下载完毕')
+    try:
+        img_data = requests.get(url=url_link, headers=header, timeout=60).content
+        with open(filepath, "wb") as file:
+            file.write(img_data)
+            print(os.path.basename(filepath) + '下载完毕')
+    except :
+        print("连接超时，请重试")
 
 
 # 取得zip文件的下载链接
@@ -166,7 +172,6 @@ def database_update(table, name, flag):
     cur = conn.cursor()
     name = name.replace("\'", "\'\'")
     # 此处将单引号换成两个单引号，防止因单引号问题引发的标记错误，写入的时候不需要是因为数据是作为元组写入的不存在语句中的单引号问题
-    print(f"UPDATE {table} SET {flag}=1 WHERE name='{name}'")
     cur.execute(f"UPDATE {table} SET {flag}=1 WHERE name='{name}'")
     conn.commit()
     print(f"将{name}{flag}设置为1\n")
@@ -205,6 +210,8 @@ def read_info(path):
 
 
 if __name__ == '__main__':
+    proxies = {'http': 'http://127.0.0.1:7890',
+               'https': 'https://127.0.0.1:7890'}
     header = {
         'User-Agent': 'Mozilla/5.0(WindowsNT10.0;Win64;x64)AppleWebKit/537.36(KHTML,'
                       'likeGecko)Chrome/100.0.4896.127Safari/537.36Edg/100.0.1185.44'
