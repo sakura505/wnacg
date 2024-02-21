@@ -1,8 +1,12 @@
+import shutil
 from codecs import encode, decode
 import requests
 from lxml import etree
 import os
 import sqlite3
+import zipfile
+import pyppeteer
+from pyppeteer import launch
 
 
 # 创建各分类的url类
@@ -37,20 +41,11 @@ def select():
 
 # 用于得到搜索内容的最大页面值
 def page_max(url_link):
-    # 由于搜索的xpath路径是不同的所以需要一个函数来判断
-    def page_max_xpath(site):
-        if 'search' in site:
-            xp = '//*[@id="bodywrap"]/div[2]/div/div[3]/div/a/text()'
-        else:
-            xp = '//*[@id="bodywrap"]/div[2]/div[2]/div/a/text()'
-        return xp
-
     # 实例化首页etree
     tree = etree.HTML(requests.get(url=url_link, headers=header).text)
-
     # 获得页面数最大值，并且出现超出list取值范围的情况为搜索无结果则退出程序
     try:
-        p_max = tree.xpath(page_max_xpath(url_link))[-1]  # 根据网站的页面布局，取得后的list最后一个就是最大值
+        p_max = tree.xpath('//*[@id="bodywrap"]/div[2]/div[2]/div/a/text()')[-1]  # 根据网站的页面布局，取得后的list最后一个就是最大值
     except IndexError:
         print('搜索无结果，请重新开始')
         exit()
@@ -79,7 +74,7 @@ def em(n):
     n = n.replace('|', '')
     n = n.replace('？', '')
     n = n.replace('\\', '')
-    n=n.replace('\\xa0\\xa0', '')
+    n = n.replace('\\xa0\\xa0', '')
     n = n.replace('?', '')
     return n
 
@@ -87,25 +82,23 @@ def em(n):
 # 图片文件的下载函数，并保存到wnacg/temp文件夹。
 def pic_download(filepath, url_link):
     url_link = 'https:' + url_link
-    print(url_link)
-    print(filepath)
     try:
         img_data = requests.get(url=url_link, headers=header, timeout=60).content
         with open(filepath, "wb") as file:
             file.write(img_data)
             print(os.path.basename(filepath) + '下载完毕')
-    except :
+    except:
         print("连接超时，请重试")
 
 
 # 取得zip文件的下载链接
 def get_zip_link(box_link):
     box_link = 'https://wnacg.com' + box_link
-    box_page_tree = etree.HTML(requests.get(url=box_link, headers=header).text)
+    box_page_tree = etree.HTML(requests.get(url=box_link, headers=header, timeout=60).text)
     zp = box_page_tree.xpath('//*[@id="ads"]/a/@href')
     zp = 'https://wnacg.com' + zp[0]
     # 以上得到下载zip的页面地址
-    download_page_tree = etree.HTML(requests.get(url=zp, headers=header).text)
+    download_page_tree = etree.HTML(requests.get(url=zp, headers=header, timeout=60).text)
     zip_lnk = download_page_tree.xpath('//*[@id="adsbox"]/a[1]/@href')
     zip_lnk = 'https:' + zip_lnk[0]
     print(zip_lnk)
@@ -113,21 +106,43 @@ def get_zip_link(box_link):
     return zip_lnk
 
 
-def download_zip(zip_lnk, nam):
-    response = requests.get(zip_lnk, stream=True, headers=header)
+def download_zip(zip_lnk, zippath):
+    response = requests.get(zip_lnk, stream=True, headers=header, timeout=60)
     total_size = int(response.headers.get('content-length', 0))
     block_size = 1024  # 1 Kibibyte
     progress = 0
-    filepath = 'F:/wnacg/' + em(nam) + '.zip'
-    with open(filepath, 'wb') as file:
+    with open(zippath, 'wb') as f:
         for data in response.iter_content(block_size):
             progress += len(data)
-            file.write(data)
+            f.write(data)
             done = int(50 * progress / total_size)
             print("\r[%s%s]" % ('=' * done, ' ' * (50 - done)), end='')
 
 
-# 以下是用来写入，读取及更换新库的函数
+def check_zip_files(dir_path):
+    # 遍历指定目录
+    for name in os.listdir(dir_path):
+        path = os.path.join(dir_path, name)
+        # 如果是文件夹，则压缩并删除
+        if os.path.isdir(path):
+            zipdir(path)
+            shutil.rmtree(path)
+
+
+def zipdir(path):
+    # 获取路径的最后部分作为zip文件名
+    zip_name = os.path.basename(path)
+    # 创建ZipFile对象
+    with zipfile.ZipFile(f"{path}.zip", 'w', zipfile.ZIP_DEFLATED) as zipf:
+        # 遍历目录
+        for root, dirs, files in os.walk(path):
+            for file in files:
+                # 将文件添加到zip文件中
+                zipf.write(os.path.join(root, file),
+                           os.path.relpath(os.path.join(root, file), path))
+
+
+# 以下是用来写入，读取及更新库的函数
 def database_write_boxs(n_list, b_list, c_list, table):
     conn = sqlite3.connect('wnacg-box.db')
     # 链接数据库
@@ -174,7 +189,7 @@ def database_update(table, name, flag):
     # 此处将单引号换成两个单引号，防止因单引号问题引发的标记错误，写入的时候不需要是因为数据是作为元组写入的不存在语句中的单引号问题
     cur.execute(f"UPDATE {table} SET {flag}=1 WHERE name='{name}'")
     conn.commit()
-    print(f"将{name}{flag}设置为1\n")
+    print(f"将{name}{flag}设置为1")
 
 
 def database_index(table, key):
@@ -204,6 +219,7 @@ def read_info(path):
     f = open(path, "rb")
     container = f.read()
     box_link = decode(container[len(container) - 1024:len(container)], encoding="utf-8").rstrip()
+    print(box_link)
     print(f'已解析{os.path.basename(path)}地址')
     f.close()
     return box_link
@@ -222,7 +238,7 @@ if __name__ == '__main__':
     # 选择功能
     while True:
         func = input(
-            "请选择功能：\n1.新建图集数据库；\n2.更新图集数据库\n3.下载封面图并将链接写入图片\n4.下载指定封面图并将链接写入图片\n5.解析封面图地址并下载同时清空封面图\n请输入序号:")
+            "请选择功能：\n1.新建图集数据库；\n2.更新图集数据库\n3.下载连续封面图并将链接写入图片\n4.下载指定封面图并将链接写入图片\n5.解析封面图地址并下载同时清空封面图\n请输入序号:")
         if func == '1':
             typ = select()
             pagemax = int(page_max(typ[1]))
@@ -320,9 +336,10 @@ if __name__ == '__main__':
             for file in files:
                 title = file[:len(file) - 4]
                 path = f'F:/wnacg/{typ[0]}/temp/{file}'
+                zip_path = f'F:/wnacg/{typ[0]}/{title}.zip'
                 box_link = read_info(path)
                 zip_link = get_zip_link(box_link)
-                download_zip(zip_link, title)
+                download_zip(zip_link, zip_path)
                 database_update(typ[0], title, 'zip_flag')
                 print('zip文件下载完毕，并删除cover')
                 os.remove(path)
