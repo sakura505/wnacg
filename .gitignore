@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.idea/
+wnacg_ui_config.json
+*.db
+*.db-journal
+*.part
